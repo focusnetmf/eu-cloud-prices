@@ -63,10 +63,9 @@ provider file is maintained by hand and is never written to by automation.
 | Data embedded in the provider's own price pages | `gcp`, `netcup`, `contabo` |
 | Official price list published as Markdown | `ionos` |
 
-A fetcher owns `instances` (and `gpu_instances` where the file has that list)
-plus the bookkeeping keys (`fetched_at`, `source`, `source_url`, `manual`,
-`unknown_plan_codes`). Everything else in a file — load balancer, storage,
-egress, control plane, notes — stays hand-maintained and survives every run.
+Each fetcher replaces the top-level keys it returns, including any load
+balancer, storage, egress, or control-plane blocks it supplies. Top-level keys
+omitted by the fetcher retain their existing values.
 
 `gcp` reads Google's public pricing pages on cloud.google.com (general-purpose,
 compute-optimized, memory-optimized). Those pages embed the tables for every
@@ -75,12 +74,12 @@ and fails if it finds fewer than 100 machine types, so a page redesign shows up
 as a failed-fetch issue rather than a shrunken file. The old JSON feed on
 www.gstatic.com was withdrawn in Aug 2026 (#36).
 
-The workflow fetches all providers in one pass, validates required fields, runs
-the schema-validation tests against `prices/schema.json`, then runs
-`scripts/plausibility_check.py` once for every provider (`--json-out` gives a
-per-provider verdict alongside the human-readable report). It then opens **one
-PR per provider that actually changed**, each on its own `bot/prices-<provider>`
-branch:
+The workflow fetches the selected provider or all registered providers, runs
+required-field and schema checks for successful fetches, then runs
+`scripts/plausibility_check.py` over the price diffs (`--json-out` gives a
+per-provider verdict alongside the human-readable report). Outside dry runs,
+it then opens or updates **one PR per provider that actually changed**, each
+on its own `bot/prices-<provider>` branch:
 
 - A provider whose file changed and passed the gate cleanly gets a normal PR,
   ready for review.
@@ -102,7 +101,10 @@ duplicate. `normalized.json` is never touched by this workflow — pushing to
 per-provider PRs never fight over regenerating it themselves. A human reviews
 and merges every data change.
 
-Run it locally:
+Run the fetch locally with `--dry-run` to preview it. To check a refresh, omit
+`--dry-run` and run the plausibility commands on the resulting price changes.
+The check restores files whose only change is `fetched_at` from `HEAD`, including
+staged changes.
 
 ```bash
 pip install -r requirements-dev.txt
@@ -125,8 +127,8 @@ providers that are EUR at source — `azure`, `ovh`, `scaleway`,
 
 **The plausibility gate measures price movement net of FX.** A file records the
 rate it was built with in its `fx` block, so a 50% swing caused purely by the
-euro moving is not mistaken for a 50% price change. Only files carrying an `fx`
-block are netted; the rest are compared directly.
+euro moving is not mistaken for a 50% price change. Netting requires a USD
+rate in both the old and new `fx` blocks.
 
 **A month is 730 hours everywhere.** Hourly-to-monthly conversion uses the same
 constant for every provider. One provider's file previously used 720, which
@@ -276,7 +278,9 @@ Provider metadata:
 
 ## Currency
 
-All prices are in **EUR**.
+New and changed prices must be in **EUR** (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+Existing instance prices can still be in USD (`civo`), so check the instance's
+`currency` field before comparing amounts.
 
 ## Contributing
 
